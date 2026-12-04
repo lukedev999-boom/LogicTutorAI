@@ -2432,9 +2432,35 @@ function isOverlayOpen() {
 
 document.addEventListener('keydown', (e) => {
     if (!questions || questions.length === 0) return;
-    // 輸入中或有覆蓋層開啟時不攔截按鍵
-    if (isTypingContext(e.target) || isOverlayOpen()) return;
+    // 輸入中不攔截按鍵
+    if (isTypingContext(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const upperKey = e.key.toUpperCase();
+
+    // Q：快速開啟/關閉 題目解析（解析面板開啟時仍可按 Q 關閉）
+    if (upperKey === 'Q') {
+        if (isExplanationPanelOpen) {
+            e.preventDefault();
+            closeExplanationPanel();
+            return;
+        }
+        if (!isOverlayOpen()) {
+            e.preventDefault();
+            toggleExplanationPanel();
+            return;
+        }
+    }
+
+    // 有覆蓋層開啟時不攔截其他按鍵
+    if (isOverlayOpen()) return;
+
+    // T：切換翻譯
+    if (upperKey === 'T') {
+        e.preventDefault();
+        toggleTranslation();
+        return;
+    }
 
     // 方向鍵導航
     if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
