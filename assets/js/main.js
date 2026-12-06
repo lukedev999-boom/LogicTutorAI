@@ -460,9 +460,32 @@ function restoreJumpInput() {
     if (input.value === '' && q) input.value = q.number;
 }
 
-/**
- * 渲染當前題目
- */
+/** 分類標籤配色：依序為模組、細項、作答題型，其餘用中性色。 */
+const QUESTION_TAG_CLASSES = [
+    'bg-indigo-500/15 text-indigo-300 border-indigo-500/40',
+    'bg-slate-700 text-slate-300 border-slate-600',
+    'bg-amber-500/15 text-amber-300 border-amber-500/40',
+];
+
+/** 在題型左側渲染分類標籤；以 textContent 寫入，題庫文字不會被當成 HTML。 */
+function renderCategoryTags(tags) {
+    const container = document.getElementById('questionTags');
+    if (!container) return;
+    container.replaceChildren(
+        ...tags.map((tag, index) => {
+            const el = document.createElement('span');
+            el.className =
+                'question-tag px-2 py-0.5 border rounded-full text-xs font-medium truncate max-w-[9rem] sm:max-w-[14rem] ' +
+                (QUESTION_TAG_CLASSES[index] || QUESTION_TAG_CLASSES[1]);
+            el.textContent = tag;
+            el.title = tag;
+            return el;
+        }),
+    );
+    container.classList.toggle('hidden', tags.length === 0);
+    container.classList.toggle('flex', tags.length > 0);
+}
+
 /**
  * 渲染當前題目
  * @param {Object} [opts]
@@ -525,13 +548,8 @@ function renderQuestion(opts = {}) {
     typeEl.className =
         'px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-xs sm:text-sm font-medium ' + typeClass;
 
-    // 顯示題目分類（題庫有 `**分類：**` 欄位時才顯示）
-    const categoryEl = document.getElementById('questionCategory');
-    if (categoryEl) {
-        categoryEl.textContent = q.category || '';
-        categoryEl.title = q.category || '';
-        categoryEl.classList.toggle('hidden', !q.category);
-    }
+    // 顯示題目分類標籤（題庫有 `**分類：**` 欄位時才顯示，位於題型左側）
+    renderCategoryTags(q.categories || []);
 
     releaseBankImages();
     const imageAttribute = activeBank?.readImage ? 'data-bank-image' : 'src';

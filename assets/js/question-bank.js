@@ -52,6 +52,24 @@ function normalizeImagePath(rawPath) {
     return fileName ? IMAGE_BASE_DIR + fileName : '';
 }
 
+/**
+ * 分類欄位以「｜」或「|」分隔多個標籤，依序顯示在題型左側。
+ * 例：`**分類：** M14 Web 應用｜XSS｜手法辨識` → ['M14 Web 應用', 'XSS', '手法辨識']
+ * 只有一段文字時（如「基本操作」）等同單一標籤。
+ * @param {string | undefined} raw - `**分類：**` 欄位原文
+ * @returns {string[]} 去除空白與重複後的標籤
+ */
+function parseCategories(raw) {
+    return [
+        ...new Set(
+            String(raw || '')
+                .split(/[｜|]/)
+                .map((tag) => tag.replace(/\s+/g, ' ').trim())
+                .filter(Boolean),
+        ),
+    ];
+}
+
 function parseQuestions(markdown, resolveImage = normalizeImagePath) {
     const codeBlocks = [];
     const masked = String(markdown)
@@ -122,6 +140,7 @@ function parseQuestions(markdown, resolveImage = normalizeImagePath) {
                 shortAnswer: values.參考答案 || null,
                 explanation: values.題目解析 || null,
                 category: values.分類 || null,
+                categories: parseCategories(values.分類),
                 source: values.來源 || null,
             };
         })
@@ -132,7 +151,7 @@ function parseQuestions(markdown, resolveImage = normalizeImagePath) {
  * 完整內容參與識別，避免同題號的不同題庫共用進度。
  * 分類與來源屬於附註資訊，不參與識別：補上或修改來源不會讓既有作答進度失效。
  */
-const BANK_ID_IGNORED_KEYS = new Set(['category', 'source']);
+const BANK_ID_IGNORED_KEYS = new Set(['category', 'categories', 'source']);
 
 function computeBankId(list) {
     if (!list.length) return 'default';
@@ -147,5 +166,5 @@ function computeBankId(list) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseQuestions, computeBankId, normalizeImagePath };
+    module.exports = { parseQuestions, parseCategories, computeBankId, normalizeImagePath };
 }

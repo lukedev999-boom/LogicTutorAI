@@ -10,7 +10,7 @@ Which file does this tool load as its default `Markdown` question bank?
 **中文：**
 本工具預設讀取哪個 Markdown 題庫檔案？
 
-**分類：** 基本操作
+**分類：** 基本操作｜題庫載入｜概念與定義
 
 **選項：**
 
@@ -38,6 +38,8 @@ Which features work without an AI API key? Choose two.
 
 **中文：**
 哪些功能不需要 AI API Key？請選兩項。
+
+**分類：** 基本操作｜AI 功能
 
 **選項：**
 

@@ -3,7 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { parseQuestions, computeBankId, normalizeImagePath } = require('../assets/js/question-bank');
+const {
+    parseQuestions,
+    parseCategories,
+    computeBankId,
+    normalizeImagePath,
+} = require('../assets/js/question-bank');
 const sample = fs.readFileSync(path.join(__dirname, '../sampleMd/sample.md'), 'utf8');
 
 test('範例包含全部題型、重要標記、圖片與完整程式碼', () => {
@@ -19,7 +24,7 @@ test('範例包含全部題型、重要標記、圖片與完整程式碼', () =>
 
 test('分類與來源獨立成欄位，不混入中文題幹或正確答案', () => {
     const bank = parseQuestions(sample);
-    assert.equal(bank[0].category, '基本操作');
+    assert.equal(bank[0].category, '基本操作｜題庫載入｜概念與定義');
     assert.equal(bank[0].chineseText, '本工具預設讀取哪個 Markdown 題庫檔案？');
     assert.equal(bank[0].correctAnswer, 'A');
     assert.match(bank[0].source, /^- 範例題庫甲：第 1 題\n- 範例題庫乙：第 4 題$/);
@@ -118,4 +123,25 @@ test('手寫 JavaScript 均可解析', () => {
                 });
         }
     }
+});
+
+test('分類以「｜」或「|」拆成標籤，去除空白與重複', () => {
+    assert.deepEqual(parseCategories('M14 Web應用｜XSS｜手法辨識'), [
+        'M14 Web應用',
+        'XSS',
+        '手法辨識',
+    ]);
+    assert.deepEqual(parseCategories(' A | B |  | A '), ['A', 'B']);
+    assert.deepEqual(parseCategories('基本操作'), ['基本操作']);
+    assert.deepEqual(parseCategories(undefined), []);
+    const bank = parseQuestions(sample);
+    assert.deepEqual(bank[0].categories, ['基本操作', '題庫載入', '概念與定義']);
+    assert.equal(bank[0].category, '基本操作｜題庫載入｜概念與定義');
+    assert.deepEqual(bank[1].categories, ['基本操作', 'AI 功能']);
+    assert.deepEqual(bank[3].categories, []);
+});
+
+test('修改分類標籤不影響題庫識別', () => {
+    const id = computeBankId(parseQuestions(sample));
+    assert.equal(computeBankId(parseQuestions(sample.replace('題庫載入', '載入題庫'))), id);
 });

@@ -110,6 +110,10 @@
     .question-header-left {
         justify-content: center;
     }
+    /* 手機只顯示第一個分類標籤（模組），細項與題型標籤隱藏以免擠掉題號 */
+    .question-header-left .question-tag:nth-child(n + 2) {
+        display: none;
+    }
     .question-header-right {
         display: grid;
         grid-template-columns: 1fr 1fr;
