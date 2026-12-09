@@ -25,6 +25,12 @@ let wrongOnlyEnabled = false; // 僅複習答錯的題目
 // 題型過濾設定
 let enabledQuestionTypes = ['單選題', '多選題', '簡答題'];
 
+// 分類篩選與排序（選項依目前題庫的分類標籤動態產生）
+let categorySelections = []; // 依層級排列的篩選，'' 代表該層不限
+let categorySortMode = 'default'; // 'default' 依題號｜'category' 依分類
+let categoryOrder = null; // 依分類排序時：題目索引的顯示順序
+let categoryRank = null; // 題目索引 → 顯示順位
+
 // 搜尋狀態
 let searchKeyword = ''; // 目前的搜尋關鍵字（空字串表示未搜尋）
 
@@ -92,6 +98,7 @@ function applyQuestions(parsed) {
 
     bankId = computeBankId(questions);
     loadSavedProgress();
+    loadCategorySettings();
     initQuiz();
 
     if (duplicates.length > 0) {
@@ -108,12 +115,15 @@ let activeBank = null;
 let activeBankFiles = null;
 let bankLoading = false;
 let hasSavedBank = false;
-let bankImageRequest = null;
+// 題目圖片與 Markdown 內容（解析、參考答案）圖片各自一個讀取工作，切題時一起中止
+const bankImageRequests = { question: null, markdown: null };
 const bankImageUrls = new Set();
 
 function releaseBankImages() {
-    bankImageRequest?.abort();
-    bankImageRequest = null;
+    for (const kind of Object.keys(bankImageRequests)) {
+        bankImageRequests[kind]?.abort();
+        bankImageRequests[kind] = null;
+    }
     for (const url of bankImageUrls) URL.revokeObjectURL(url);
     bankImageUrls.clear();
     document.getElementById('imageWrapper').replaceChildren();
@@ -121,13 +131,14 @@ function releaseBankImages() {
     closeImageDialog();
 }
 
-async function showBankImages(bank, paths) {
+async function showBankImages(bank, paths, root = document, kind = 'question') {
+    bankImageRequests[kind]?.abort();
     const request = new AbortController();
-    bankImageRequest = request;
+    bankImageRequests[kind] = request;
     // 順序解壓當前題目的圖片，快速切題時停止舊工作。
     for (const path of new Set(paths)) {
         if (request.signal.aborted) return;
-        const images = [...document.querySelectorAll('img[data-bank-image]')].filter(
+        const images = [...root.querySelectorAll('img[data-bank-image]')].filter(
             (image) => image.dataset.bankImage === path,
         );
         try {
@@ -141,6 +152,36 @@ async function showBankImages(bank, paths) {
             for (const image of images) handleImageError(image);
         }
     }
+}
+
+/**
+ * 讓 Markdown 內容（題目解析、參考答案、來源）裡的圖片可以顯示。
+ *
+ * - 直接讀取網站時：路徑改成網站的 `images/…`（與題目圖片相同的規則）。
+ * - 匯入 ZIP 題庫時：從 ZIP 解壓圖片，原本的 src 會連到網站而 404。
+ * - 載入失敗時顯示說明提示，不留破圖。
+ * @param {HTMLElement} root - 已寫入 Markdown 結果的容器
+ */
+function hydrateMarkdownImages(root) {
+    const fromZip = Boolean(activeBank?.readImage);
+    const paths = [];
+    for (const image of root.querySelectorAll('img')) {
+        const raw = image.getAttribute('src') || '';
+        if (fromZip) {
+            image.removeAttribute('src');
+            const resolved = activeBank.resolveImage?.(raw) ?? null;
+            image.dataset.bankImage = resolved || raw;
+            if (resolved) paths.push(resolved);
+            else handleImageError(image);
+        } else {
+            const path = normalizeImagePath(raw);
+            image.addEventListener('error', () => handleImageError(image), { once: true });
+            image.loading = 'lazy';
+            image.src = path;
+            if (!path) handleImageError(image);
+        }
+    }
+    if (paths.length) void showBankImages(activeBank, paths, root, 'markdown');
 }
 
 function updateSavedBankControls() {
@@ -332,7 +373,8 @@ function generateAnswerCard() {
     const validIndices = new Set(getValidIndices());
     const fragment = document.createDocumentFragment();
 
-    for (let i = 0; i < questions.length; i++) {
+    const displayOrder = categoryOrder || questions.map((_, index) => index);
+    for (const i of displayOrder) {
         const question = questions[i];
         const div = document.createElement('button');
         div.type = 'button';
@@ -943,6 +985,7 @@ function showShortAnswer() {
             shortAnswerContent.innerHTML = '<p class="text-slate-400">此題無參考答案</p>';
         }
         shortAnswerContent.insertAdjacentHTML('beforeend', renderSourceSection(q));
+        hydrateMarkdownImages(shortAnswerContent);
     }
 }
 
@@ -1036,7 +1079,7 @@ function getValidRange() {
 /**
  * 取得有效的題目索引列表
  *
- * 套用所有篩選條件：閱讀範圍、僅顯示重要題目、僅複習錯題、題型過濾與關鍵字搜尋。
+ * 套用所有篩選條件：閱讀範圍、僅顯示重要題目、僅複習錯題、題型過濾、分類篩選與關鍵字搜尋，並依分類排序設定決定順序。
  * 導航按鈕、答題卡與跳題功能皆以此為單一事實來源，確保行為一致。
  */
 function getValidIndices() {
@@ -1064,8 +1107,15 @@ function getValidIndices() {
         if (keyword && !matchesKeyword(q, keyword)) {
             continue;
         }
+        // 過濾5：分類篩選
+        if (!matchesCategorySelections(q, categorySelections)) {
+            continue;
+        }
         indices.push(i);
     }
+
+    // 依分類排序時，上一題／下一題、答題卡都以這個順序為準
+    if (categoryRank) indices.sort((a, b) => categoryRank[a] - categoryRank[b]);
 
     return indices;
 }
@@ -1207,6 +1257,8 @@ function describeActiveFilters() {
     if (showImportantOnly) parts.push('僅重要題目');
     if (wrongOnlyEnabled) parts.push('僅錯題');
     if (enabledQuestionTypes.length < 3) parts.push(`題型：${enabledQuestionTypes.join('、')}`);
+    const categoryText = categorySelections.filter(Boolean).join('／');
+    if (categoryText) parts.push(`分類：${categoryText}`);
     if (searchKeyword.trim()) parts.push(`搜尋「${searchKeyword.trim()}」`);
     return parts.length ? parts.join('、') : '無啟用的篩選';
 }
@@ -1664,6 +1716,7 @@ function openExplanationPanel() {
     // 渲染 Markdown 解析，來源附在解析之後
     content.innerHTML =
         (q.explanation ? renderMarkdown(q.explanation) : '') + renderSourceSection(q);
+    hydrateMarkdownImages(content);
     document.getElementById('explanationQuestionNum').textContent = `第 ${q.number} 題`;
 
     panel.classList.remove('hidden');
@@ -2026,6 +2079,9 @@ function openAdvancedSettingsDialog() {
     // 初始化題型過濾設定
     updateQuestionTypeCheckboxes();
     updateTypeFilterInfo();
+
+    // 分類排序與篩選（選項依目前題庫動態產生）
+    renderCategoryControls();
 }
 
 function closeAdvancedSettingsDialog() {
@@ -2201,6 +2257,7 @@ function applyFilterChange() {
 
     refreshAnswerCardAvailability();
     updateTypeFilterInfo();
+    updateCategoryFilterInfo();
 
     const validIndices = getValidIndices();
     if (validIndices.length === 0) {
@@ -2263,6 +2320,127 @@ function updateQuestionTypeCheckboxes() {
     if (multipleChoiceCheckbox)
         multipleChoiceCheckbox.checked = enabledQuestionTypes.includes('多選題');
     if (shortAnswerCheckbox) shortAnswerCheckbox.checked = enabledQuestionTypes.includes('簡答題');
+}
+
+// ==================== 分類排序與篩選 ====================
+
+/** 重新計算依分類排序的顯示順序（題庫或排序方式改變時呼叫）。 */
+function rebuildCategoryOrder() {
+    if (categorySortMode !== 'category' || questions.length === 0) {
+        categoryOrder = null;
+        categoryRank = null;
+        return;
+    }
+    categoryOrder = sortIndicesByCategory(questions);
+    categoryRank = new Array(questions.length);
+    categoryOrder.forEach((index, rank) => {
+        categoryRank[index] = rank;
+    });
+}
+
+/** 題庫載入後：讀回已保存的分類設定，並移除目前題庫沒有的選項。 */
+function loadCategorySettings() {
+    let saved = [];
+    try {
+        saved = JSON.parse(storage.getItem('category_filters') || '[]');
+    } catch (e) {
+        saved = [];
+    }
+    categorySelections = sanitizeCategorySelections(questions, saved);
+    categorySortMode = storage.getItem('category_sort') === 'category' ? 'category' : 'default';
+    rebuildCategoryOrder();
+}
+
+function saveCategorySettings() {
+    storage.setItem('category_filters', JSON.stringify(categorySelections));
+    storage.setItem('category_sort', categorySortMode);
+}
+
+/** 依目前題庫的分類標籤，重建進階設定裡的排序與篩選選項。 */
+function renderCategoryControls() {
+    const container = document.getElementById('categoryFilterContainer');
+    if (!container) return;
+
+    const sortSelect = document.getElementById('categorySortSelect');
+    const levels = getCategoryLevelCount(questions);
+    const hasCategories = levels > 0;
+
+    if (sortSelect) {
+        sortSelect.value = categorySortMode;
+        sortSelect.disabled = !hasCategories;
+    }
+    document.getElementById('categoryEmptyHint')?.classList.toggle('hidden', hasCategories);
+    document.getElementById('categoryResetBtn')?.classList.toggle('hidden', !hasCategories);
+
+    const optionsByLevel = buildCategoryOptions(questions, categorySelections);
+    container.replaceChildren(
+        ...optionsByLevel.map((options, level) => {
+            const wrapper = document.createElement('label');
+            wrapper.className = 'block space-y-1';
+
+            const title = document.createElement('span');
+            title.className = 'text-xs text-slate-400';
+            title.textContent = `第 ${level + 1} 層分類`;
+
+            const select = document.createElement('select');
+            select.className =
+                'w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 touch-target';
+            select.dataset.categoryLevel = level;
+            select.addEventListener('change', () => setCategoryFilter(level, select.value));
+
+            const all = document.createElement('option');
+            all.value = '';
+            all.textContent = '全部';
+            select.append(all);
+            for (const option of options) {
+                const item = document.createElement('option');
+                item.value = option.value;
+                item.textContent = `${option.value}（${option.count}）`;
+                select.append(item);
+            }
+            select.value = categorySelections[level] || '';
+
+            wrapper.append(title, select);
+            return wrapper;
+        }),
+    );
+    updateCategoryFilterInfo();
+}
+
+function setCategoryFilter(level, value) {
+    categorySelections[level] = value;
+    // 上層改變後，下層若選了不屬於新上層的項目就清除
+    categorySelections = sanitizeCategorySelections(questions, categorySelections);
+    saveCategorySettings();
+    renderCategoryControls();
+    applyFilterChange();
+}
+
+function resetCategoryFilter() {
+    categorySelections = sanitizeCategorySelections(questions, []);
+    saveCategorySettings();
+    renderCategoryControls();
+    applyFilterChange();
+}
+
+function setCategorySort(mode) {
+    categorySortMode = mode === 'category' ? 'category' : 'default';
+    saveCategorySettings();
+    rebuildCategoryOrder();
+    // 答題卡依新順序重建，並回到新順序中的目前題目
+    generateAnswerCard();
+    applyFilterChange();
+    showToast(categorySortMode === 'category' ? '已依分類排序' : '已恢復依題號排序', 'info');
+}
+
+function updateCategoryFilterInfo() {
+    const infoText = document.getElementById('categoryFilterInfoText');
+    if (!infoText) return;
+
+    const selected = categorySelections.filter(Boolean);
+    const count = getValidIndices().length;
+    const label = selected.length ? selected.join('／') : '全部分類';
+    infoText.textContent = count > 0 ? `${label}（${count} 題）` : `${label}（無符合的題目）`;
 }
 
 function toggleShowImportantOnly() {

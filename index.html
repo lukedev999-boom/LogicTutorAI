@@ -1957,6 +1957,69 @@
                         </p>
                     </div>
                 </div>
+
+                <div class="h-px bg-slate-700"></div>
+
+                <!-- 分類排序與篩選：選項依目前題庫的分類標籤動態產生 -->
+                <div class="space-y-3">
+                    <div class="flex items-center gap-2 mb-2">
+                        <svg
+                            class="w-5 h-5 text-indigo-400"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                        >
+                            <path
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M7 7h.01M7 3h5a1.99 1.99 0 011.414.586l7 7a2 2 0 010 2.828l-5 5a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"
+                            />
+                        </svg>
+                        <span class="text-sm font-medium text-slate-300">分類排序與篩選</span>
+                    </div>
+                    <p id="categoryEmptyHint" class="text-xs text-slate-500">
+                        目前題庫沒有 <code>**分類：**</code> 欄位，無法排序或篩選。
+                    </p>
+                    <label class="block space-y-1">
+                        <span class="text-xs text-slate-400">排序方式</span>
+                        <select
+                            id="categorySortSelect"
+                            onchange="setCategorySort(this.value)"
+                            class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 touch-target disabled:opacity-50"
+                        >
+                            <option value="default">依題號（預設）</option>
+                            <option value="category">依分類（第 1 層、第 2 層…）</option>
+                        </select>
+                    </label>
+                    <div id="categoryFilterContainer" class="space-y-3"></div>
+                    <button
+                        id="categoryResetBtn"
+                        type="button"
+                        onclick="resetCategoryFilter()"
+                        class="hidden px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-700 active:bg-slate-600 transition touch-target"
+                    >
+                        清除分類篩選
+                    </button>
+                    <div class="mt-2 bg-slate-800/50 rounded-lg p-3 border border-slate-700">
+                        <p class="text-xs text-slate-400 flex items-start gap-2">
+                            <svg
+                                class="w-4 h-4 text-indigo-400 shrink-0 mt-0.5"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                                />
+                            </svg>
+                            <span id="categoryFilterInfoText">全部分類</span>
+                        </p>
+                    </div>
+                </div>
             </div>
             <!-- Dialog 底部 -->
             <div

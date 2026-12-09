@@ -68,6 +68,25 @@ async function readZipBank(file) {
 
         return {
             parsed,
+            /**
+             * 把 Markdown 內容（如題目解析）裡的圖片路徑換成 ZIP 內的實際路徑。
+             * 找不到、格式不支援或超過大小上限時回傳 null，由畫面顯示圖片載入失敗的提示。
+             */
+            resolveImage(rawPath) {
+                try {
+                    const resolved = zipImagePath(documentEntry.filename, rawPath);
+                    const entry = index.get(resolved);
+                    const type = resolved.split('.').pop().toLowerCase();
+                    const usable =
+                        entry &&
+                        !entry.encrypted &&
+                        Object.hasOwn(BANK_IMAGE_TYPES, type) &&
+                        entry.uncompressedSize <= BANK_IMAGE_LIMIT;
+                    return usable ? resolved : null;
+                } catch (error) {
+                    return null;
+                }
+            },
             async readImage(path, signal) {
                 const type = BANK_IMAGE_TYPES[path.split('.').pop().toLowerCase()];
                 return index.get(path).getData(new zip.BlobWriter(type), { signal });

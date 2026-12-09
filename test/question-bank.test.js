@@ -8,6 +8,11 @@ const {
     parseCategories,
     computeBankId,
     normalizeImagePath,
+    matchesCategorySelections,
+    getCategoryLevelCount,
+    buildCategoryOptions,
+    sanitizeCategorySelections,
+    sortIndicesByCategory,
 } = require('../assets/js/question-bank');
 const sample = fs.readFileSync(path.join(__dirname, '../sampleMd/sample.md'), 'utf8');
 
@@ -144,4 +149,68 @@ test('分類以「｜」或「|」拆成標籤，去除空白與重複', () => {
 test('修改分類標籤不影響題庫識別', () => {
     const id = computeBankId(parseQuestions(sample));
     assert.equal(computeBankId(parseQuestions(sample.replace('題庫載入', '載入題庫'))), id);
+});
+
+const categoryBank = [
+    ['M10 阻斷服務', 'DDoS', '手法辨識'],
+    ['M02 足跡偵察', 'DNS與WHOIS', '工具辨識'],
+    ['M10 阻斷服務', 'DoS防禦', '防禦與對策'],
+    [],
+    ['M02 足跡偵察', 'DNS與WHOIS', '手法辨識'],
+].map((categories, index) => ({ number: index + 1, categories }));
+
+test('分類選項依題庫動態產生，下一層只列上層選項底下的標籤', () => {
+    assert.equal(getCategoryLevelCount(categoryBank), 3);
+    const all = buildCategoryOptions(categoryBank, []);
+    assert.deepEqual(all[0], [
+        { value: 'M02 足跡偵察', count: 2 },
+        { value: 'M10 阻斷服務', count: 2 },
+    ]);
+    const m10 = buildCategoryOptions(categoryBank, ['M10 阻斷服務']);
+    assert.deepEqual(
+        m10[1].map((o) => o.value),
+        ['DDoS', 'DoS防禦'],
+    );
+    assert.deepEqual(
+        m10[2].map((o) => o.value),
+        ['手法辨識', '防禦與對策'],
+    );
+    assert.deepEqual(buildCategoryOptions([{ number: 1 }], []), []);
+});
+
+test('分類篩選逐層比對，空字串代表不限', () => {
+    const picked = (selections) =>
+        categoryBank.filter((q) => matchesCategorySelections(q, selections)).map((q) => q.number);
+    assert.deepEqual(picked([]), [1, 2, 3, 4, 5]);
+    assert.deepEqual(picked(['M10 阻斷服務']), [1, 3]);
+    assert.deepEqual(picked(['', '', '手法辨識']), [1, 5]);
+    assert.deepEqual(picked(['M02 足跡偵察', 'DNS與WHOIS', '工具辨識']), [2]);
+});
+
+test('換題庫後移除不存在的已存分類，改選上層時不屬於它的下層選擇被清除', () => {
+    assert.deepEqual(sanitizeCategorySelections(categoryBank, ['M10 阻斷服務', 'DDoS', '']), [
+        'M10 阻斷服務',
+        'DDoS',
+        '',
+    ]);
+    assert.deepEqual(sanitizeCategorySelections(categoryBank, ['M99', '', '手法辨識']), [
+        '',
+        '',
+        '手法辨識',
+    ]);
+    assert.deepEqual(
+        sanitizeCategorySelections(categoryBank, ['M02 足跡偵察', 'DDoS', '手法辨識']),
+        ['M02 足跡偵察', '', '手法辨識'],
+    );
+    assert.deepEqual(sanitizeCategorySelections(categoryBank, 'bad'), ['', '', '']);
+    assert.deepEqual(sanitizeCategorySelections([{ number: 1 }], ['x']), []);
+});
+
+test('依分類排序：逐層比較，同分類維持題號順序，無分類排最後', () => {
+    assert.deepEqual(sortIndicesByCategory(categoryBank), [1, 4, 0, 2, 3]);
+    const numeric = ['M10 x', 'M2 x', 'M1 x'].map((tag, i) => ({
+        number: i + 1,
+        categories: [tag],
+    }));
+    assert.deepEqual(sortIndicesByCategory(numeric), [2, 1, 0]);
 });

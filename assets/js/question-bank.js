@@ -148,6 +148,88 @@ function parseQuestions(markdown, resolveImage = normalizeImagePath) {
 }
 
 /**
+ * 題目是否符合各層分類的選擇。空字串代表該層不限。
+ * @param {{categories?: string[]}} question
+ * @param {string[]} selections - 依層級排列的選擇，例如 ['M14 Web應用', '', '手法辨識']
+ */
+function matchesCategorySelections(question, selections) {
+    const tags = question.categories || [];
+    return selections.every((selected, level) => !selected || tags[level] === selected);
+}
+
+/** 題庫中分類標籤的最大層數（沒有任何分類時為 0）。 */
+function getCategoryLevelCount(list) {
+    return list.reduce((max, q) => Math.max(max, (q.categories || []).length), 0);
+}
+
+const categoryCollator = new Intl.Collator('zh-Hant', { numeric: true });
+
+/**
+ * 依題庫實際內容動態產生各層可選項目。
+ * 下一層只列出「符合上層已選項目」的標籤，數量為該標籤下的題數。
+ * @param {Array} list - 題目陣列
+ * @param {string[]} selections - 目前各層的選擇
+ * @returns {{value: string, count: number}[][]} 每層一組選項
+ */
+function buildCategoryOptions(list, selections = []) {
+    const levels = getCategoryLevelCount(list);
+    const result = [];
+    for (let level = 0; level < levels; level++) {
+        const counts = new Map();
+        for (const q of list) {
+            if (!matchesCategorySelections(q, selections.slice(0, level))) continue;
+            const tag = (q.categories || [])[level];
+            if (tag) counts.set(tag, (counts.get(tag) || 0) + 1);
+        }
+        result.push(
+            [...counts]
+                .map(([value, count]) => ({ value, count }))
+                .sort((a, b) => categoryCollator.compare(a.value, b.value)),
+        );
+    }
+    return result;
+}
+
+/**
+ * 移除題庫裡已不存在的選擇（例如換了題庫），上層被清除時下層一併清除。
+ * @returns {string[]} 長度等於題庫層數的選擇陣列
+ */
+function sanitizeCategorySelections(list, selections) {
+    const saved = Array.isArray(selections) ? selections : [];
+    const levels = getCategoryLevelCount(list);
+    const result = [];
+    for (let level = 0; level < levels; level++) {
+        const options = buildCategoryOptions(list, result)[level];
+        const wanted = typeof saved[level] === 'string' ? saved[level] : '';
+        result.push(options.some((option) => option.value === wanted) ? wanted : '');
+    }
+    return result;
+}
+
+/**
+ * 依分類排序後的題目索引順序：依第 1 層、第 2 層…逐層比較，同分類維持原題號順序，
+ * 沒有分類的題目排在最後。
+ * @param {Array} list - 題目陣列
+ * @returns {number[]} 題目索引（對應 list 的位置）
+ */
+function sortIndicesByCategory(list) {
+    return list
+        .map((_, index) => index)
+        .sort((a, b) => {
+            const left = list[a].categories || [];
+            const right = list[b].categories || [];
+            if (!left.length !== !right.length) return left.length ? -1 : 1;
+            for (let level = 0; level < Math.max(left.length, right.length); level++) {
+                if (left[level] === right[level]) continue;
+                if (left[level] === undefined) return -1;
+                if (right[level] === undefined) return 1;
+                return categoryCollator.compare(left[level], right[level]);
+            }
+            return a - b;
+        });
+}
+
+/**
  * 完整內容參與識別，避免同題號的不同題庫共用進度。
  * 分類與來源屬於附註資訊，不參與識別：補上或修改來源不會讓既有作答進度失效。
  */
@@ -166,5 +248,15 @@ function computeBankId(list) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseQuestions, parseCategories, computeBankId, normalizeImagePath };
+    module.exports = {
+        parseQuestions,
+        parseCategories,
+        computeBankId,
+        normalizeImagePath,
+        matchesCategorySelections,
+        getCategoryLevelCount,
+        buildCategoryOptions,
+        sanitizeCategorySelections,
+        sortIndicesByCategory,
+    };
 }

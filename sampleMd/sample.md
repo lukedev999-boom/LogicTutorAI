@@ -136,3 +136,7 @@ Which shape appears in the image?
 
 **題目解析：**
 圖片是藍色圓形，檔案隨網站發布，可離線顯示。
+
+解析也能放圖片：
+
+![藍色圓形](images/example.svg)
